@@ -4,33 +4,44 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Staj Yerleştirme Asistanı v5</title>
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Babel (JSX'i tarayıcının anlaması için) -->
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     
-    <!-- Import Map: Kütüphaneleri buradan çekiyoruz -->
+    <!-- Tailwind CSS (Tasarım için) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React ve Babel Kütüphaneleri -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Kütüphane Tanımlamaları (Import Map) -->
     <script type="importmap">
     {
         "imports": {
             "react": "https://esm.sh/react@18.2.0",
             "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
-            "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.1/package/xlsx.mjs",
-            "lucide-react": "https://esm.sh/lucide-react@0.294.0"
+            "lucide-react": "https://esm.sh/lucide-react@0.294.0",
+            "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.1/package/xlsx.mjs"
         }
     }
     </script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .loading-spinner { border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
 </head>
-<body class="bg-slate-50">
+<body class="bg-slate-50 text-slate-800">
+
+    <!-- Uygulamanın Bağlanacağı Kök Element -->
     <div id="root"></div>
 
+    <!-- React Uygulama Kodu -->
     <script type="text/babel" data-type="module">
         import React, { useState, useEffect } from 'react';
         import { createRoot } from 'react-dom/client';
         import * as XLSX from 'xlsx';
         import { Upload, Download, CheckCircle, AlertTriangle, Wand2, AlertCircle, BarChart3, Lock, Users, Star } from 'lucide-react';
 
-        // --- GÜNCEL KONTENJANLAR ---
+        // --- KONTENJANLAR (Son Verdiğiniz Liste) ---
         const KONTENJANLAR = {
             'Kadın Hastalıkları': 3,
             'Medikal Onkoloji': 1,
@@ -138,7 +149,6 @@
             return score;
         };
 
-        // --- ANA UYGULAMA COMPONENTİ ---
         function StajYerlestirmeAppV5() {
             const [fileData, setFileData] = useState(null);
             const [results, setResults] = useState(null);
@@ -163,16 +173,16 @@
                     const data = XLSX.utils.sheet_to_json(ws);
                     
                     const cleanedData = data.map(row => {
-                    const newRow = {};
-                    Object.keys(row).forEach(key => { newRow[key.trim()] = row[key]; });
-                    return newRow;
+                        const newRow = {};
+                        Object.keys(row).forEach(key => { newRow[key.trim()] = row[key]; });
+                        return newRow;
                     });
 
                     setFileData(cleanedData);
                     processPlacement(cleanedData);
                 } catch (err) {
                     console.error(err);
-                    setError('Dosya formatı hatalı. Lütfen geçerli bir Excel dosyası yükleyin.');
+                    setError('Dosya formatı hatalı veya okunamadı.');
                     setLoading(false);
                 }
                 };
@@ -183,7 +193,7 @@
                 const filteredData = data.filter(row => ['D1', 'D3'].includes(row['Döneminiz']));
                 
                 if (filteredData.length === 0) {
-                    setError("D1 veya D3 öğrencisi bulunamadı.");
+                    setError("D1 veya D3 öğrencisi bulunamadı. Lütfen sütun isimlerini kontrol edin.");
                     setLoading(false);
                     return;
                 }
@@ -213,7 +223,18 @@
                 const multiPrefGroup = [];
 
                 filteredData.forEach(student => {
-                    const manualPrefRaw = student['__EMPTY'] || student['Manuel'] || student['Atanan'] || student['Yerleştiği Bölüm'];
+                    // İlk sütun kontrolü (Genelde __EMPTY olarak gelir eğer header yoksa)
+                    let manualPrefRaw = null;
+                    const keys = Object.keys(student);
+                    // Manuel atama için ilk sütunları veya spesifik keyleri kontrol et
+                    if (student['__EMPTY']) manualPrefRaw = student['__EMPTY'];
+                    else if (student['Manuel']) manualPrefRaw = student['Manuel'];
+                    else if (student['Yerleştiği Bölüm']) manualPrefRaw = student['Yerleştiği Bölüm'];
+                    // Eğer dosyanın ilk sütunu isimsizse ve veri varsa onu al
+                    else if (keys.length > 0 && !['Zaman damgası', 'Ad-Soyad'].includes(keys[0])) {
+                         manualPrefRaw = student[keys[0]]; 
+                    }
+
                     const manualBolum = normalizeBolumIsmi(manualPrefRaw);
 
                     if (manualBolum && KONTENJANLAR[manualBolum]) {
@@ -226,6 +247,7 @@
                     }
                 });
 
+                // 1. Manuel Kesin Yerleştirme
                 manualGroup.forEach(student => {
                     const bolum = student.manualAssignment;
                     yerlesenler[student._id] = {
@@ -237,6 +259,7 @@
                     bolumDoluluk[bolum]++;
                 });
 
+                // 2. Tek Tercih Önceliği
                 singlePrefGroup.sort((a, b) => b.Motivation_Score - a.Motivation_Score);
 
                 singlePrefGroup.forEach(student => {
@@ -259,6 +282,7 @@
                     }
                 });
 
+                // 3. Genel Dağıtım
                 multiPrefGroup.sort((a, b) => b.Motivation_Score - a.Motivation_Score);
 
                 tercihSutunlari.forEach((col, index) => {
@@ -348,9 +372,8 @@
             };
 
             return (
-                <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans text-slate-800">
-                    <div className="max-w-7xl mx-auto bg-white shadow-xl rounded-xl overflow-hidden border border-slate-200">
-                        
+                <div className="max-w-7xl mx-auto p-4 md:p-8">
+                    <div className="bg-white shadow-xl rounded-xl overflow-hidden border border-slate-200">
                         <div className="bg-gradient-to-r from-violet-900 to-indigo-900 p-6 text-white">
                         <h1 className="text-2xl font-bold flex items-center gap-2">
                             <Wand2 className="w-8 h-8" />
@@ -532,4 +555,6 @@
     </script>
 </body>
 </html>
+
+
 
